@@ -264,3 +264,40 @@ func TestRunLogSkipsTornLastLine(t *testing.T) {
 		t.Fatal("a broken line in the middle must be an error")
 	}
 }
+
+func TestARevertedLinkIsRememberedLikeARejection(t *testing.T) {
+	b := NewBook()
+	p, _ := b.Add(proposal("Urlaub auf Sardinien"), t0)
+	for _, to := range []Status{Approved, Drafted, Published, Reverted} {
+		if _, err := b.Move(p.ID, to, "anna", "", t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !b.Rejected(p.ParagraphHash, p.Anchor, p.Target.URL) {
+		t.Fatal("a link the engine took back must not be proposed again for the same paragraph")
+	}
+}
+
+func TestWritesRoundTrip(t *testing.T) {
+	b := NewBook()
+	ref := content.Ref{Collection: "pages", ID: "7", Locale: "de"}
+	if _, ok := b.LastWrite(ref); ok {
+		t.Fatal("an empty book has no writes")
+	}
+	b.Wrote(ref, Write{Version: "2026-12-11T09:00:00.000Z", Hash: "abc", At: t0})
+	var buf bytes.Buffer
+	if err := Encode(&buf, b); err != nil {
+		t.Fatal(err)
+	}
+	c, err := DecodeBook(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, ok := c.LastWrite(ref)
+	if !ok || w.Version != "2026-12-11T09:00:00.000Z" || w.Hash != "abc" {
+		t.Fatalf("LastWrite = %+v, %v", w, ok)
+	}
+	if _, ok := c.LastWrite(content.Ref{Collection: "pages", ID: "7", Locale: "en"}); ok {
+		t.Fatal("another locale is another page")
+	}
+}

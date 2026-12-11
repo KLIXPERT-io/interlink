@@ -12,14 +12,30 @@ import (
 	"github.com/KLIXPERT-io/interlink/textnorm"
 )
 
-// Book holds the proposals and the rejections. Rejections outlive their
-// proposals: they are keyed by paragraph text, anchor and target, so a
-// rejected suggestion is never made again until the paragraph changes
-// (plan §5.3).
+// Book holds the proposals, the rejections and the engine's last write to
+// each page. Rejections outlive their proposals: they are keyed by paragraph
+// text, anchor and target, so a rejected suggestion is never made again until
+// the paragraph changes (plan §5.3). A link the engine took back (reverted, or
+// removed by an editor) is remembered the same way.
 type Book struct {
 	Format     int         `json:"format"`
 	Proposals  []*Proposal `json:"proposals"`
 	Rejections []Rejection `json:"rejections,omitempty"`
+	// Writes is the version each page had right after the engine's last
+	// write to it, by content.Ref.String(). A newer draft with exactly that
+	// version is the engine's own, not an editor's work in progress.
+	Writes map[string]Write `json:"writes,omitempty"`
+}
+
+// Write is a page version the engine produced.
+type Write struct {
+	// Version is the CMS's version marker as read back after the write
+	// (Payload: updatedAt).
+	Version string `json:"version"`
+	// Hash identifies the document as read back; empty when the caller
+	// does not compare content.
+	Hash string    `json:"hash,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 // Rejection is a person's "no" to a link, remembered by what it was about.
@@ -89,7 +105,7 @@ func (b *Book) Move(id string, to Status, by, note string, at time.Time) (*Propo
 	if err := p.Move(to, by, note, at); err != nil {
 		return p, err
 	}
-	if to == Rejected {
+	if to == Rejected || to == Reverted {
 		b.remember(p, by, note, at)
 	}
 	if to == Approved {
@@ -120,8 +136,22 @@ func (b *Book) forget(p *Proposal) {
 	})
 }
 
+// Wrote records the version a page has after the engine wrote to it.
+func (b *Book) Wrote(src content.Ref, w Write) {
+	if b.Writes == nil {
+		b.Writes = map[string]Write{}
+	}
+	b.Writes[src.String()] = w
+}
+
+// LastWrite returns the engine's last write to the page.
+func (b *Book) LastWrite(src content.Ref) (Write, bool) {
+	w, ok := b.Writes[src.String()]
+	return w, ok
+}
+
 // Rejected reports whether a person rejected this anchor to this target in a
-// paragraph with this exact text.
+// paragraph with this exact text, or the engine took such a link back.
 func (b *Book) Rejected(paraHash, anchor, target string) bool {
 	k := rejectionKey(paraHash, anchor, target)
 	for _, r := range b.Rejections {

@@ -113,7 +113,8 @@ The binary stays pure Go, with no cgo. Models run in a separate local server.
 **D5 — One ledger.** One workspace folder per project (`pay links init`), with the state
 as JSON files under `state/` (decided 2026-12-11, decision 10): `index.json` (the content
 index and its links), `proposals.json` (every proposal with its checks, scores, decisions
-and applied changes, plus the remembered rejections), `runs.jsonl` (one line per run with
+and applied changes, plus the remembered rejections and the version of each page right
+after the engine's last write to it), `runs.jsonl` (one line per run with
 the data versions it used), `cache.json` (model answers), `targets.json` (live checks of
 the targets) and `snapshots/` (every mapping snapshot used). Both modes read the same
 proposals, so they can't create duplicate or conflicting links (ILA §7, last paragraph).
@@ -297,7 +298,9 @@ A proposal holds the ILA §6 output fields, plus these:
 
 **Rejections are remembered**, keyed by (paragraph hash, anchor, target). The same
 proposal is never made again until that paragraph changes. That is what stops scheduled
-cycles from asking editors the same thing every night. Approvals and rejections also
+cycles from asking editors the same thing every night. A link the engine took back
+(reverted, or removed by an editor and found gone) is remembered the same way, so it is
+not set again by the next cycle. Approvals and rejections also
 become labelled data for calibration (§7.5).
 
 ---
