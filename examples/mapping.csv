@@ -1,0 +1,6 @@
+id,url,main_keyword,keywords,link_variants,never_anchor,protected,cluster,role,priority,language,market,status,notes
+m-001,https://www.example.com/sardinien-urlaub/,Sardinien Urlaub,Sardinien Reisen,Urlaub auf Sardinien|Ferien auf Sardinien,,,sardinien,hub,1,de,AT,active,"Hub für alle Sardinien-Themen; H1 = ""Sardinien Urlaub"""
+m-002,https://www.example.com/reiseblog/sardinien/sardinien-tipps/,Sardinien Tipps,Sardinien Reisetipps,,,beste Reisezeit für Sardinien,sardinien,blog,3,de,AT,active,
+m-003,https://www.example.com/reisethemen/sommerurlaub/,Sommerurlaub,Sommerurlaub am Strand|Sommerferien am Meer,,,,sommer,hub,2,de,AT,active,
+m-004,https://www.example.com/kreta-urlaub/,Kreta Urlaub,Kreta Reisen,Kreta,Kreta Wetter,,kreta,hub,2,de,AT,active,"""Kreta"" alone may link here, but not weather mentions"
+m-005,https://www.example.com/europa/,Europa Reisen,Urlaub in Europa,,,,europa,hub,,de,AT,paused,Page is being rewritten; keywords stay protected
