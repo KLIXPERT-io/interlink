@@ -110,12 +110,17 @@ probability) and `Drafter` (constrained text generation). Backends:
 
 The binary stays pure Go, with no cgo. Models run in a separate local server.
 
-**D5 — One ledger.** One SQLite file per project, using a pure-Go driver
-(`modernc.org/sqlite`); the tables are in §5. It holds the content index, the link
-inventory, mapping snapshots, proposals, model decisions and applied changes. Both modes
-read the same link inventory, so they can't create duplicate or conflicting links (ILA §7,
-last paragraph). If several people or machines need to run it at the same time, we can
-move to a shared Postgres later. The storage choice is open again since D9.
+**D5 — One ledger.** One workspace folder per project (`pay links init`), with the state
+as JSON files under `state/` (decided 2026-12-11, decision 10): `index.json` (the content
+index and its links), `proposals.json` (every proposal with its checks, scores, decisions
+and applied changes, plus the remembered rejections), `runs.jsonl` (one line per run with
+the data versions it used), `cache.json` (model answers), `targets.json` (live checks of
+the targets) and `snapshots/` (every mapping snapshot used). Both modes read the same
+proposals, so they can't create duplicate or conflicting links (ILA §7, last paragraph).
+Each file is rewritten atomically, and a lock file allows one run at a time. A SQLite
+driver would have been a large addition to pay for a few thousand pages; if several
+people or machines need to run it at the same time, a shared Postgres can replace the
+files later (P7).
 
 **D6 — All writes use pay's write path.** `pay links apply` computes the edited field and
 writes it the way `pay update <collection> <id> --data @- --draft` does, first as a dry run
@@ -148,8 +153,8 @@ keeps the logic that does not depend on a CMS (normalisation, mapping, matcher, 
 model cascade, selection) and is tested on its own. Two consequences:
 
 - Every dependency of interlink becomes a dependency of pay, so this module keeps its
-  dependency list short. The ledger's storage (D5) is decided again before P1: a pure-Go
-  SQLite driver is a large addition to pay, and plain files in the project may be enough.
+  dependency list short. That decided the ledger's storage (D5): JSON files, no database
+  driver. The one large dependency is the Anthropic SDK of the hosted drafter.
 - The Lexical work (paragraphs with node paths, wrapping a span in a link) uses pay's
   `internal/lexical`. interlink works on neutral types (`content`: page, paragraph, span),
   which keeps a later HTML source possible.
@@ -159,7 +164,7 @@ model cascade, selection) and is tested on its own. Two consequences:
 ## 3. Architecture
 
 ```
- mapping (sheet / CSV / DB) ─import─▶ ┌────────────── ledger (SQLite) ──────────────┐
+ mapping (sheet / CSV / DB) ─import─▶ ┌──────────── ledger (JSON files) ────────────┐
                                       │ mapping snapshots · pages · paragraphs        │
  Payload ─pay find (changes only)────▶│ links (editorial | engine) · proposals · runs │
  Search Console (optional) ─gsc──────▶│ model decisions + model ids · applied changes │
@@ -195,29 +200,30 @@ interlink, this module: a library with no CLI and no I/O against a CMS.
 interlink/
   textnorm/             German-aware normalisation: case, umlauts, hyphens, compounds, stemming  (P0 ✅)
   mapping/              mapping CSV import, validation, snapshots, diff, lookup                  (P0 ✅)
-  content/              neutral types: Page, Paragraph, Span, Link
-  match/                phrase index (Aho–Corasick over normalised tokens), variant rules
-  guard/                fixed rules (ILA §5) as pure functions that return reason codes
-  model/                Embedder, Reranker, Decider, Drafter interfaces
+  content/              neutral types: Page, Paragraph, Span, Link                               (P1–P6 ✅)
+  match/                phrase index (hashed token windows), variant rules                       (P1–P6 ✅)
+  guard/                fixed rules (ILA §5) as pure functions that return reason codes          (P1–P6 ✅)
+  model/                Embedder, Reranker, Decider, Drafter interfaces                          (P1–P6 ✅)
     openaicompat/       llama.cpp, Ollama, vLLM, TEI
     aigateway/          Decisions API (Jev)
     anthropic/          hosted drafting fallback
-  judge/                model cascade (embed → rerank → decide), calibration
-  draft/                Optimizer priority 2: prompt, constraints, diff check, repetition check
-  plan/                 selection, link budgets, ranking (ILA §4 F)
-  signals/              Search Console data, from gsc-cli output or gsc.csv
-  ledger/               link inventory, proposals, runs (storage decided before P1, D9)
-  eval/                 test-set runner, metrics, threshold calibration
+  judge/                model cascade (embed → rerank → decide), calibration                     (P1–P6 ✅)
+  draft/                Optimizer priority 2: prompt, constraints, diff and repetition checks    (P1–P6 ✅)
+  plan/                 selection, link budgets, ranking (ILA §4 F)                              (P1–P6 ✅)
+  signals/              Search Console data, from gsc-cli output or gsc.csv                      (P1–P6 ✅)
+  ledger/               content index, proposals, rejections, runs; JSON (D5)                    (P1–P6 ✅)
+  eval/                 test-set runner, metrics, threshold calibration                          (P1–P6 ✅)
 ```
 
 pay-cli: the commands, in `internal/cli/links*.go`.
 
 ```
-pay links mapping …     the mapping commands over interlink/mapping                             (P0 ✅)
+pay links mapping …     the mapping commands over interlink/mapping                              (P0 ✅)
+pay links init          creates the workspace: links.toml, state/                                (P1–P6 ✅)
 pay links index …       reads changed Payload documents, extracts paragraphs and links with
-                        pay's internal/lexical, fills the ledger
-pay links basics | optimize | proposals | apply | publish | revert | verify …
-                        the pipeline; writes go through pay's write path (backups, audit, drafts)
+                        pay's internal/lexical, fills the ledger                                 (P1–P6 ✅)
+pay links basics | optimize | proposals | apply | publish | revert | verify | eval | models …
+                        the pipeline; writes go through pay's write path: backups, audit, drafts (P1–P6 ✅)
 ```
 
 The model backends are the only part of interlink that does network I/O. They talk to
@@ -532,8 +538,9 @@ engine never takes over or deletes a link it didn't set.
   re-matching of what changed. Recommendation: update the mapping when new content is
   published (by the content-writing agent) and in a monthly review. Don't let it change on its own. Sources
   (decision 3): Google Sheets as a CSV export, and Search Console read through gsc-cli.
-- **Locks.** One run per project at a time, enforced by a lock in the ledger, so Basics
-  and Optimize never write at the same time.
+- **Locks.** One run per project at a time, enforced by `state/lock` in the workspace, so
+  Basics and Optimize never write at the same time. A lock older than 24 hours is taken
+  over with a warning (a crashed run).
 - **Audit.** Every run logs the data versions it used: mapping snapshot, CMS sync time and
   model ids (ILA §3, Orchestrator).
 
@@ -543,24 +550,26 @@ engine never takes over or deletes a link it didn't set.
 
 The commands are a `pay` command family (D9), so they follow pay's rules: one JSON
 envelope, pay's error codes and exit codes, `--dry-run` on every write, help with examples
-and common mistakes, and a section in pay's agent skill. P0 ships `pay links mapping …`;
-the rest is the planned surface.
+and common mistakes, and a section in pay's agent skill. Shipped (P0–P6):
 
 ```
-pay links mapping validate|import|diff|show     # P0 ✅
+pay links mapping validate|import|diff|show     # the keyword mapping
+pay links init [--collections a,b]              # the workspace: links.toml, input files, state/
 pay links index sync [--full]                   # incremental read from the CMS
-pay links graph report                          # links per target, orphans, anchors
-pay links basics run [--auto] [--limit N]       # one cycle; proposals, or apply in auto mode
-pay links optimize --target <url|keyword> [--mode analyze|draft] [--want N]
-pay links proposals list|show|approve|reject|export [--format md|html|json]
-pay links apply <ids> --draft                   # write approved proposals as drafts
+pay links graph report [--target T]             # links per target, orphans, anchors
+pay links basics run [--auto] [--no-sync] [--no-models] [--limit N]
+                                                # one cycle; proposals, or apply in auto mode
+pay links optimize --target <url|phrase> [--mode analyze|draft] [--want N] [--paraphrase]
+pay links proposals list|show|approve|reject|export [--format md|html|json|gold]
+pay links apply <ids> [--publish]               # write approved proposals as drafts
 pay links publish <ids>                         # separate approval
-pay links revert <id>
-pay links verify [--engine-links]               # §9 maintenance and §8 checks
-pay links suggest-terms --target <url>          # for the content-writing agent
-pay links eval --gold <file> [--backends …]     # §7.5
-pay links models check                          # is the model server reachable, are models loaded
+pay links revert <ids> [--draft-only]
+pay links verify [ids] [--live]                 # §9 maintenance and §8 checks
+pay links eval [--gold <file>] [--calibrate [--write]]   # §7.5
+pay links models check [--draft]                # is the model server reachable, are models loaded
 ```
+
+Planned (P7): `pay links suggest-terms --target <url>` for the content-writing agent.
 
 ---
 
@@ -569,15 +578,20 @@ pay links models check                          # is the model server reachable,
 | Phase | Deliverable | Done when | Size |
 |---|---|---|---|
 | **P0 Foundations** ✅ code done 2026-12-09 | module; `textnorm` (German normalisation); mapping CSV format, importer, validator, snapshots, diff, lookup; `pay links mapping validate\|import\|diff\|show` in pay-cli | ✅ code and tests. ⏳ the first project's sheet imports with no errors, or with every conflict documented | S |
-| **P1 Index (read-only)** | ledger (storage per D9); Payload source in pay; Lexical → paragraphs and links; incremental sync; `exclusions.csv`; link-graph report; start labelling the test set | the report matches a spot check of 20 pages of the first project | M |
-| **P2 Basics without models** | matcher, `textnorm`, guard, proposals | precision and recall of the rules alone measured on the test set (the baseline) | M |
-| **P3 Models** | model interfaces, local backends, judge cascade, eval harness, Jev backend for comparison | a chosen model setup and thresholds, with precision in the accept band documented | M |
-| **P4 Apply** | Lexical edit, pay draft write, preview check, publish, revert, link ownership in the ledger | 20 approved links applied end to end as drafts, and reverted cleanly | M |
-| **P5 Optimizer** | target resolution, semantic source search, wider priority-1 variants, priority-2 drafting with constraints, review sheet | the Sommerurlaub example (ILA example 1) runs end to end, and editors accept an agreed share of the priority-2 drafts | L |
-| **P6 Autonomous Basics** | schedule, maintenance of engine links, auto-apply above the calibrated band, per-project `publish = "auto"` switch, cycle report | proposal-only runs that report precision in the accept band (recommended: ≥ 0.97 over 4 weeks); a person then switches on auto-publish per project | S |
+| **P1 Index (read-only)** ✅ code done 2026-12-11 | ledger (JSON files, D5); Payload source in pay; Lexical → paragraphs and links; incremental sync; `exclusions.csv`; link-graph report; start labelling the test set | the report matches a spot check of 20 pages of the first project | M |
+| **P2 Basics without models** ✅ code done 2026-12-11 | matcher, `textnorm`, guard, proposals | precision and recall of the rules alone measured on the test set (the baseline) | M |
+| **P3 Models** ✅ code done 2026-12-11 | model interfaces, local backends, judge cascade, eval harness, Jev backend for comparison | a chosen model setup and thresholds, with precision in the accept band documented | M |
+| **P4 Apply** ✅ code done 2026-12-11 | Lexical edit, pay draft write, preview check, publish, revert, link ownership in the ledger | 20 approved links applied end to end as drafts, and reverted cleanly | M |
+| **P5 Optimizer** ✅ code done 2026-12-11 | target resolution, semantic source search, wider priority-1 variants, priority-2 drafting with constraints, review sheet | the Sommerurlaub example (ILA example 1) runs end to end, and editors accept an agreed share of the priority-2 drafts | L |
+| **P6 Autonomous Basics** ✅ code done 2026-12-11 | schedule, maintenance of engine links, auto-apply above the calibrated band, per-project `publish = "auto"` switch, cycle report | proposal-only runs that report precision in the accept band (recommended: ≥ 0.97 over 4 weeks); a person then switches on auto-publish per project | S |
 | **P7 Later** | term suggestions for the content-writing agent, HTML-crawl source for other sites, shared Postgres ledger | — | — |
 
 P1 is useful by itself: it shows where internal links are missing before any link is set.
+
+"Code done" means built and tested against a simulated Payload site and simulated model
+servers. Each phase's "done when" needs the first real project: its sheet, its pages, a
+labelled test set and a model server. The schedule of P6 is the caller's (cron or CI
+running `pay links basics run --auto --yes` and `pay links verify --live`).
 
 ---
 
@@ -594,7 +608,7 @@ P1 is useful by itself: it shows where internal links are missing before any lin
 
 ## 14. Decisions
 
-Decisions 1–7 were made on 2026-12-09, 8 and 9 on 2026-12-11.
+Decisions 1–7 were made on 2026-12-09, 8 to 10 on 2026-12-11.
 
 | # | Question | Decision | Where it shows |
 |---|---|---|---|
@@ -607,8 +621,7 @@ Decisions 1–7 were made on 2026-12-09, 8 and 9 on 2026-12-11.
 | 7 | Link budgets | All three: per page per cycle, per paragraph, per target per cycle | §6.1 step 3, configurable per project |
 | 8 | Repository visibility | Public. Client names, client URLs and client data stay out of the repository; examples use example.com | README, `examples/` |
 | 9 | Where the commands live | In pay, as `pay links …`; interlink is the library | D9, §4, §11 |
-
-Still open: the ledger's storage (D9), to be decided before P1 starts.
+| 10 | The ledger's storage | JSON files in a per-project workspace folder, written atomically, one run at a time by a lock file | D5, §10 |
 
 ---
 

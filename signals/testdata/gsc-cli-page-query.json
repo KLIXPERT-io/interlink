@@ -1,0 +1,40 @@
+{
+  "data": {
+    "responseAggregationType": "byPage",
+    "rows": [
+      {
+        "clicks": 120,
+        "ctr": 0.03,
+        "impressions": 4000,
+        "keys": ["https://www.example.com/sardinien-urlaub/", "sardinien urlaub"],
+        "position": 4.5
+      },
+      {
+        "clicks": 30,
+        "ctr": 0.03,
+        "impressions": 1000,
+        "keys": ["https://www.example.com/sardinien-urlaub/", "urlaub auf sardinien"],
+        "position": 9.5
+      },
+      {
+        "impressions": 800,
+        "keys": ["https://www.example.com/kreta-urlaub/", "kreta urlaub"],
+        "position": 12
+      },
+      {
+        "clicks": 2,
+        "ctr": 0.02,
+        "impressions": 100,
+        "keys": ["https://www.example.com/kreta-urlaub/?ref=nav", "kreta urlaub"],
+        "position": 8
+      }
+    ],
+    "scope": "overall"
+  },
+  "meta": {
+    "cached": true,
+    "cached_at": "2026-12-01T06:30:00Z",
+    "ttl_remaining_sec": 543,
+    "api_calls": 0
+  }
+}

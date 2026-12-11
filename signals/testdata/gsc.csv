@@ -1,0 +1,13 @@
+page,query,clicks,impressions,ctr,position,start_date,end_date,property
+https://www.example.com/sardinien-urlaub/,sardinien urlaub,120,4000,0.03,4.5,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/sardinien-urlaub/,urlaub auf sardinien,30,1000,0.03,9.5,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/sardinien-urlaub/#straende,sardinien strände,5,500,0.01,3,2026-11-01,2026-11-30,sc-domain:example.com
+https://WWW.example.com/kreta-urlaub/,kreta urlaub,,800,,12,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/kreta-urlaub/,kreta reisen,,200,,7,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/korsika-wandern/,korsika wandern,,,,,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/badeurlaub/,badeurlaub im sommer,4,,,2,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/badeurlaub/,sommerurlaub am strand,0,,,4,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/reisezeit-sardinien/,beste reisezeit sardinien,"1.234","10.000",,"5,5",2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/sardinien-urlaub/?seite=2,sardinien urlaub,3,90,,15,2026-11-01,2026-11-30,sc-domain:example.com
+https://www.example.com/kreta-urlaub/?ref=nav,kreta urlaub,1,40,,9,2026-11-01,2026-11-30,sc-domain:example.com
+
