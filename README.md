@@ -15,24 +15,44 @@ CLI: `pay links …`. pay reads and writes the CMS, and this module decides what
 
 ## Status
 
-**P0 is done.** You can check, import, version, compare and look up the keyword mapping.
-Nothing reads the CMS or sets a link yet; that starts with P1 (see the plan, §12).
+**P0–P6 are built and tested** against a simulated Payload site and simulated model
+servers: index, Basics, models, apply/publish/revert, Optimizer and the automatic cycle.
+Each phase's acceptance criterion (plan §12) still needs the first real project: its
+sheet, its pages, a labelled test set and a model server.
 
 ## Using it through pay
 
 ```sh
-# check a mapping exported from Google Sheets (File → Download → CSV)
-pay links mapping validate mapping.csv --language de --market AT
+# a workspace for one project: links.toml, the input files, state/
+pay links init --project demo --language de --market AT --collections pages,posts
+pay links mapping validate links/mapping.csv --language de --market AT
 
-# store it as a versioned snapshot (refused while it has errors)
-pay links mapping import mapping.csv --language de --project demo --out snapshots/latest.json
+# read the site, see where links are missing
+pay links index sync
+pay links graph report --out md
 
-# what changed in a new export?
-pay links mapping diff snapshots/latest.json mapping-new.csv --language de
+# one cycle: find, check, judge, budget → proposals
+pay links basics run
 
-# which page does a keyword or path belong to?
-pay links mapping show snapshots/latest.json "Urlaub auf Sardinien"
+# review, write as drafts, publish, check
+pay links proposals export --status proposed --format html --out review.html
+pay links proposals approve lp-3f2a9c01de --by anna
+pay links apply lp-3f2a9c01de --yes          # a draft, with a backup and an audit record
+pay links publish lp-3f2a9c01de --yes
+pay links verify --live
+
+# a campaign for one page, with drafted sentences for pages without an anchor
+pay links optimize --target "Sardinien Urlaub" --mode draft
+
+# measure the models, calibrate the thresholds
+pay links models check
+pay links eval --gold gold.csv --calibrate --write
 ```
+
+Rules find the phrases; models only judge whether the meaning fits. Every write is a
+draft first; publishing is a separate step, automatic only where a person set
+`publish = "auto"` for the project. The engine never writes over an editor's unpublished
+changes and never touches links editors wrote.
 
 ## Using it as a library
 
@@ -49,9 +69,20 @@ matches := mapping.Resolve(snap, "Urlaub auf Sardinien")
 |---|---|
 | `textnorm` | German-aware normalisation: case, umlauts, hyphens and compounds, stemming, word order |
 | `mapping` | mapping CSV import, validation, snapshots with a content-derived id, diff, lookup |
+| `content` | neutral page types: paragraphs with their runs and links, spans, references |
+| `match` | finds the mapping's phrases in text: exact, compound, stem and word-order matches |
+| `guard` | the fixed rules (no self links, no duplicates, protected phrases, exclusions, …) |
+| `model` | Embedder, Reranker, Decider and Drafter interfaces, with backends for OpenAI-compatible servers (llama.cpp, Ollama, vLLM, TEI), the AI Gateway Decisions API and the Anthropic API |
+| `judge` | the model cascade: reranker, then yes/no questions, into accept, review or reject |
+| `plan` | link budgets, ranking, and the Optimizer's source pages |
+| `draft` | the Optimizer's added sentence: prompt, parsing, and the checks it must pass |
+| `signals` | Search Console numbers from a CSV or gsc-cli JSON |
+| `ledger` | the content index, proposals with their life cycle, rejections, runs |
+| `eval` | the labelled test set, metrics, threshold calibration |
 
 The module does no I/O against a CMS and keeps its dependencies few, because every one of
-them becomes a dependency of pay.
+them becomes a dependency of pay. The model backends are the only network I/O; they take
+their `*http.Client` from the caller.
 
 ## Development
 

@@ -6,10 +6,11 @@ exported from Google Sheets: one tab per file, first row = column names.
 
 | File | Needed from | Status |
 |---|---|---|
-| [`mapping.csv`](#1-mappingcsv--the-keyword-mapping) | P0 (now) | read by `pay links mapping …` |
+| [`mapping.csv`](#1-mappingcsv--the-keyword-mapping) | P0 | read by `pay links mapping …` and every engine command |
 | [Search Console](#2-search-console) | P3 (ranking only) | nothing to export: read through gsc-cli |
-| [`exclusions.csv`](#3-exclusionscsv--pages-the-engine-must-not-touch) | P1 | format fixed, reader comes in P1 |
-| [`protected.csv`](#4-protectedcsv--phrases-that-must-never-become-a-link) | P2 | format fixed, reader comes in P2 |
+| [`exclusions.csv`](#3-exclusionscsv--pages-the-engine-must-not-touch) | P1 | read by `pay links basics` and `optimize` |
+| [`protected.csv`](#4-protectedcsv--phrases-that-must-never-become-a-link) | P2 | read by `pay links basics` and `optimize` |
+| [`gold.csv`](#5-goldcsv--the-labelled-test-set) | P3 | read by `pay links eval` |
 
 Template: [`examples/mapping.csv`](../examples/mapping.csv). Copy it into a Google Sheet,
 fill it in, export it, check it:
@@ -141,6 +142,28 @@ If an export is easier for a project than gsc-cli access, use this format
 | `start_date`, `end_date` | the period, `YYYY-MM-DD` |
 | `property` | the property the data comes from |
 
+Only `page` is required. Numbers may use a German or English thousands separator (`1.234`,
+`1,234`), and `position` a decimal comma (`3,5`). Other columns, such as `ctr`, are ignored:
+the CTR is computed from the summed clicks and impressions. A page URL with a `#fragment` (a
+jump link) counts for its page. The CSV that
+`gsc analytics query <property> --dimensions page,query --all --output csv` prints reads
+as it is.
+
+### What the check reports
+
+Each finding names its spreadsheet row (the header is row 1). An error skips its row (for
+`missing_column`, the whole file); the other rows are still read, because the numbers only
+rank proposals.
+
+| Kind | Code | Meaning | Fix |
+|---|---|---|---|
+| error | `missing_column` | the file has no `page` column (for gsc-cli: page is not the first dimension); nothing is read | export with a page column; for gsc-cli use `--dimensions page,query` |
+| error | `invalid_url` | the page is not an absolute http(s) URL; the row is skipped | write the full URL, e.g. `https://www.example.com/page/` |
+| error | `invalid_number` | clicks or impressions are not a whole number, or position is not a number; the row is skipped | fix the cell, or leave it empty when the value is not available |
+| error | `invalid_date` | a date is not written `YYYY-MM-DD`, or `end_date` is before `start_date`; the row is skipped | fix the date: `YYYY-MM-DD`, with `start_date` not after `end_date` |
+| warning | `url_has_query` | rows for URLs with `?parameters` are skipped; one warning for the whole file | none needed; the engine only links canonical pages |
+| warning | `mixed_properties` | the file mixes properties, e.g. `https://www.example.com/` and `sc-domain:example.com`; their numbers are added up | export one property per file: two properties count the same clicks twice |
+
 ---
 
 ## 3. `exclusions.csv` — pages the engine must not touch
@@ -153,6 +176,22 @@ pages, staff pages, expired offers, filter pages, campaign pages.
 | `url_pattern` | yes | An exact URL, or a URL prefix ending in `*` | `https://www.example.com/impressum/`, `https://www.example.com/angebote/archiv/*` |
 | `applies_to` | no | `source`, `target` or `both` (default) | `both` |
 | `reason` | no | for people | `Rechtstext` |
+
+### What the check reports
+
+Findings come with the spreadsheet row, as for the mapping. The engine does not run while
+the file has errors: a row it cannot read might be a page it must not touch.
+
+| Kind | Code | Meaning | Fix |
+|---|---|---|---|
+| error | `empty_file` | the file has no header row | export the tab again |
+| error | `missing_column` | the `url_pattern` column is missing | add the column |
+| error | `duplicate_column` | a column appears twice | delete one |
+| error | `missing_pattern` | `url_pattern` is empty in a row | fill it in, or delete the row |
+| error | `invalid_pattern` | not an absolute http(s) URL, has `?…` or `#…`, or has a `*` that is not at the end | write the full URL, or a prefix ending in `*` |
+| error | `invalid_applies_to` | `applies_to` is not `source`, `target` or `both` | fix the value; empty means `both` |
+| warning | `duplicate_pattern` | the same pattern again, for the same use | delete the repeated row |
+| warning | `unknown_column` | a column the reader doesn't read | none needed; it is ignored |
 
 ---
 
@@ -167,3 +206,66 @@ main keyword, keywords, H1 and title, and the `protected` column of the mapping.
 | `phrase` | yes | the phrase | `Bestpreisgarantie` |
 | `url_pattern` | no | where it applies, as in exclusions; empty = everywhere | `https://www.example.com/angebote/*` |
 | `reason` | no | for people | `rechtlich geprüfte Formulierung` |
+
+### What the check reports
+
+The engine does not run while the file has errors: a phrase it cannot read is not
+protected.
+
+| Kind | Code | Meaning | Fix |
+|---|---|---|---|
+| error | `empty_file` | the file has no header row | export the tab again |
+| error | `missing_column` | the `phrase` column is missing | add the column |
+| error | `duplicate_column` | a column appears twice | delete one |
+| error | `missing_phrase` | `phrase` is empty in a row | fill it in, or delete the row |
+| error | `invalid_pattern` | as in `exclusions.csv` | write the full URL, or a prefix ending in `*` |
+| warning | `duplicate_phrase` | the same phrase again for the same pages, also in other case or with a hyphen instead of a space | none needed; the repeat is ignored |
+| warning | `unknown_column` | a column the reader doesn't read | none needed; it is ignored |
+
+---
+
+## 5. `gold.csv` — the labelled test set
+
+Candidate links a person has labelled. `pay links eval` asks every configured model about
+every row and measures precision in the accept band, recall and the review workload; with
+`--calibrate` it picks the thresholds (plan §7.5). Aim for 300 rows or more, with the hard
+cases: the same phrase in another meaning ("Rom" the city and "Rom" in a name), and
+targets that are close but wrong.
+
+`pay links proposals export --format gold` writes the reviewed proposals in this format:
+approved and set links as `ok`, rejected ones as `wrong_meaning`, or as the label the
+reviewer's note starts with.
+
+| Column | Required | Content | Example |
+|---|---|---|---|
+| `source_url` | yes | the page the link would be on | `https://www.example.com/reiseblog/` |
+| `anchor` | yes | the anchor text, exactly as in the context | `Sardinien Urlaub` |
+| `target_url` | yes | the page the link would lead to | `https://www.example.com/sardinien-urlaub/` |
+| `context` | yes | the paragraph around the anchor; mark the anchor «like this», else its first occurrence is meant | `Tipps für den «Sardinien Urlaub» im Mai.` |
+| `label` | yes | `ok`, `wrong_meaning`, `wrong_target` or `not_helpful`; only `ok` is a link that should be set | `ok` |
+| `profile` | no | what the target page is about; empty = built from the mapping and the index | |
+| `derived` | no | `true` for an anchor that is a variant, not a phrase of the mapping | `false` |
+| `note` | no | for people | `zu allgemein` |
+
+### What the check reports
+
+Rows with errors are left out of the measurement; `pay links eval` refuses to run while
+there are any.
+
+| Kind | Code | Meaning | Fix |
+|---|---|---|---|
+| error | `empty_file` | the file has no header row | export the sheet again |
+| error | `no_items` | the file has a header but no rows | export the tab with the labelled rows |
+| error | `missing_column` | a required column is missing | add it: source_url, anchor, target_url, context, label |
+| error | `duplicate_column` | a column appears twice | delete one |
+| error | `missing_source_url` | `source_url` is empty | fill it in |
+| error | `missing_anchor` | `anchor` is empty | fill it in |
+| error | `missing_target_url` | `target_url` is empty | fill it in |
+| error | `missing_context` | `context` is empty | fill in the paragraph |
+| error | `missing_label` | `label` is empty | label the row |
+| error | `invalid_label` | not one of the four labels | use ok, wrong_meaning, wrong_target or not_helpful |
+| error | `invalid_derived` | `derived` is not true or false | use true or false, or leave it empty |
+| error | `anchor_not_in_context` | the anchor is not in the context | copy it exactly, or mark it «like this» |
+| error | `conflicting_labels` | the same candidate twice with different labels | agree on one and delete the other row |
+| warning | `duplicate_item` | the same candidate twice with the same label | none needed; the repeat is ignored |
+| warning | `unknown_column` | a column the reader doesn't read | none needed; it is ignored |

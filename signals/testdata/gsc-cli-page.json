@@ -1,0 +1,29 @@
+{
+  "data": {
+    "metadata": {
+      "firstIncompleteDate": "2026-11-29"
+    },
+    "responseAggregationType": "byPage",
+    "rows": [
+      {
+        "clicks": 150,
+        "ctr": 0.0272,
+        "impressions": 5500,
+        "keys": ["https://www.example.com/sardinien-urlaub/"],
+        "position": 5.3
+      },
+      {
+        "impressions": 1000,
+        "keys": ["https://www.example.com/kreta-urlaub/"],
+        "position": 11
+      }
+    ],
+    "scope": "overall"
+  },
+  "meta": {
+    "cached": false,
+    "ttl_remaining_sec": null,
+    "api_calls": 1,
+    "partial": true
+  }
+}
